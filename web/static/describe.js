@@ -82,6 +82,32 @@
     return path.map(describeAsset).join(" \u2192 ");
   }
 
+  // destinationName and muxedAccountField mirror the Go renderer: a muxed
+  // M… destination is shown in full and with the G… account under
+  // it, in the summary and as a canonical field of its own.
+  function muxedAccount(destination) {
+    if (!StellarSdk.StrKey.isValidMed25519PublicKey(destination)) return null;
+    try {
+      return StellarSdk.MuxedAccount.fromAddress(destination, "0")
+        .baseAccount()
+        .accountId();
+    } catch (e) {
+      throw new Indescribable("a muxed destination this renderer cannot read");
+    }
+  }
+
+  function destinationName(destination) {
+    const account = muxedAccount(destination);
+    return account ? destination + " (account " + account + ")" : destination;
+  }
+
+  function muxedAccountField(destination) {
+    const account = muxedAccount(destination);
+    return account
+      ? [{ label: "destination account", kind: "address", value: account }]
+      : [];
+  }
+
   const FLAG_NAMES = {
     1: "auth required",
     2: "auth revocable",
@@ -331,11 +357,13 @@
         const amount = normalizeAmount(op.amount);
         const asset = describeAsset(op.asset);
         out.type = "payment";
-        out.summary = "Send " + amount + " " + assetCode(asset) + " to " + op.destination;
+        out.summary =
+          "Send " + amount + " " + assetCode(asset) + " to " + destinationName(op.destination);
         out.fields = [
           { label: "amount", kind: "amount", value: amount },
           { label: "asset", kind: "asset", value: asset },
           { label: "destination", kind: "address", value: op.destination },
+          ...muxedAccountField(op.destination),
         ];
         break;
       }
@@ -353,8 +381,12 @@
 
       case "accountMerge": {
         out.type = "account_merge";
-        out.summary = "Merge this account into " + op.destination + ", closing it";
-        out.fields = [{ label: "destination", kind: "address", value: op.destination }];
+        out.summary =
+          "Merge this account into " + destinationName(op.destination) + ", closing it";
+        out.fields = [
+          { label: "destination", kind: "address", value: op.destination },
+          ...muxedAccountField(op.destination),
+        ];
         break;
       }
 
@@ -460,12 +492,14 @@
         const destAsset = describeAsset(op.destAsset);
         out.type = "path_payment_strict_send";
         out.summary =
-          "Send " + send + " " + assetCode(sendAsset) + " to " + op.destination +
+          "Send " + send + " " + assetCode(sendAsset) + " to " +
+          destinationName(op.destination) +
           ", who receives at least " + destMin + " " + assetCode(destAsset);
         out.fields = [
           { label: "send amount", kind: "amount", value: send },
           { label: "send asset", kind: "asset", value: sendAsset },
           { label: "destination", kind: "address", value: op.destination },
+          ...muxedAccountField(op.destination),
           { label: "destination asset", kind: "asset", value: destAsset },
           { label: "minimum received", kind: "amount", value: destMin },
           { label: "path", kind: "raw", value: describePath(op.path) },
@@ -480,12 +514,14 @@
         const destAsset = describeAsset(op.destAsset);
         out.type = "path_payment_strict_receive";
         out.summary =
-          "Send " + op.destination + " at most " + sendMax + " " + assetCode(sendAsset) +
+          "Send " + destinationName(op.destination) + " at most " + sendMax + " " +
+          assetCode(sendAsset) +
           " so they receive " + destAmount + " " + assetCode(destAsset);
         out.fields = [
           { label: "maximum sent", kind: "amount", value: sendMax },
           { label: "send asset", kind: "asset", value: sendAsset },
           { label: "destination", kind: "address", value: op.destination },
+          ...muxedAccountField(op.destination),
           { label: "destination asset", kind: "asset", value: destAsset },
           { label: "received", kind: "amount", value: destAmount },
           { label: "path", kind: "raw", value: describePath(op.path) },

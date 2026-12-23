@@ -12,6 +12,7 @@ import (
 	"github.com/stellar/go-stellar-sdk/clients/horizonclient"
 	"github.com/stellar/go-stellar-sdk/txnbuild"
 
+	"github.com/stelfin/stelfin/internal/address"
 	"github.com/stelfin/stelfin/internal/money"
 	"github.com/stelfin/stelfin/ledger"
 )
@@ -162,7 +163,10 @@ func (s *Service) checkSpend(ctx context.Context, org ledger.OrgID, amount money
 func (s *Service) preflight(ctx context.Context, destination string, amount money.Stroops) error {
 	credit, ok := s.cfg.Asset.(txnbuild.CreditAsset)
 
-	account, err := s.settle.LoadAccount(ctx, destination)
+	// A muxed M… destination is checked as the G… account under it: that
+	// account is the one that must exist and hold the trustline. The error
+	// still names the destination as given, which is what was typed.
+	account, err := s.settle.LoadAccount(ctx, address.Account(destination))
 	if err != nil {
 		// By status, through the wrapping. The client's own IsNotFoundError
 		// does not look through an error that has been wrapped on the way up,
@@ -177,7 +181,7 @@ func (s *Service) preflight(ctx context.Context, destination string, amount mone
 		// The native asset needs no trustline; an existing account can hold it.
 		return nil
 	}
-	if destination == credit.Issuer {
+	if address.Account(destination) == credit.Issuer {
 		// Paying the issuer burns the asset. Unusual, but it needs no trustline.
 		return nil
 	}

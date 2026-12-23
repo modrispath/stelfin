@@ -27,6 +27,7 @@ import (
 	"github.com/stellar/go-stellar-sdk/txnbuild"
 
 	"github.com/stelfin/stelfin/chat"
+	"github.com/stelfin/stelfin/internal/address"
 	"github.com/stelfin/stelfin/internal/money"
 	"github.com/stelfin/stelfin/ledger/store"
 )
@@ -270,12 +271,21 @@ func evaluatePolicy(
 			}
 		}
 	}
+	seen := map[string]bool{}
 	for _, d := range destinations {
-		payee, listed := r.Listed(d)
+		// A muxed M… destination is matched, and held, as the G… account
+		// under it; the payee list itself stays G…. Two ids on one account
+		// are one payee, so they are read once.
+		account := address.Account(d)
+		if seen[account] {
+			continue
+		}
+		seen[account] = true
+		payee, listed := r.Listed(account)
 		if listed {
 			// A listed payee missing a date was never put in force here:
 			// waiting forever is the safe reading of that.
-			from, ok := payableFrom[d]
+			from, ok := payableFrom[account]
 			if !ok || now.Before(from) {
 				if c.Blocked == nil {
 					c.Blocked = &PayeeOnHoldError{Payee: payee, Until: from}
@@ -304,7 +314,9 @@ func destinationsOf(tx *txnbuild.Transaction, treasury string) []string {
 	var out []string
 	seen := map[string]bool{}
 	add := func(d string) {
-		if d != "" && d != treasury && !seen[d] {
+		// Paying a muxed address of the treasury itself pays nobody else,
+		// the same as paying the treasury outright.
+		if d != "" && address.Account(d) != treasury && !seen[d] {
 			seen[d] = true
 			out = append(out, d)
 		}

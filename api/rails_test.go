@@ -180,3 +180,53 @@ func TestTheReadOnlyFileStopsWritesWhileItExists(t *testing.T) {
 		t.Fatalf("with the file gone: %v", err)
 	}
 }
+
+// TestPreflightReadsTheAccountUnderAMuxedAddress: existence and the
+// trustline are facts about the G… under an M…, so a muxed address of an
+// account that cannot receive is refused before signing — naming the M…
+// that was typed — and one of a ready account proposes, with the envelope
+// carrying the full M….
+func TestPreflightReadsTheAccountUnderAMuxedAddress(t *testing.T) {
+	f := newProposalFixture(t, "preflight muxed")
+	missing := keypair.MustRandom().Address()
+	bare := keypair.MustRandom().Address()
+	f.horizon.absent = map[string]bool{missing: true}
+	f.horizon.bare = map[string]bool{bare: true}
+
+	for name, account := range map[string]string{
+		"an account that does not exist": missing,
+		"an account with no trustline":   bare,
+	} {
+		muxed := muxedAddress(t, account, 5)
+		_, err := f.proposeTo(muxed, "250")
+		var notReady *DestinationError
+		if !errors.As(err, &notReady) || !errors.Is(err, ErrDestinationNotReady) {
+			t.Fatalf("%s: error = %v, want a DestinationError", name, err)
+		}
+		if notReady.Address != muxed {
+			t.Errorf("%s: error names %q, want the muxed destination %q",
+				name, notReady.Address, muxed)
+		}
+	}
+	if n := f.openProposals(t); n != 0 {
+		t.Fatalf("%d proposals were opened for payments that cannot land", n)
+	}
+
+	ready := keypair.MustRandom().Address()
+	muxed := muxedAddress(t, ready, 5)
+	view, err := f.proposeTo(muxed, "10")
+	if err != nil {
+		t.Fatalf("a muxed address of a ready account was refused: %v", err)
+	}
+	if view.Description == nil || len(view.Description.Operations) != 1 {
+		t.Fatalf("description = %+v", view.Description)
+	}
+	fields := map[string]string{}
+	for _, field := range view.Description.Operations[0].Fields {
+		fields[field.Label] = field.Value
+	}
+	if fields["destination"] != muxed || fields["destination account"] != ready {
+		t.Errorf("fields = %v, want destination %q and its account %q",
+			fields, muxed, ready)
+	}
+}

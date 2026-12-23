@@ -7,10 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stellar/go-stellar-sdk/strkey"
-
 	"github.com/stelfin/stelfin/api"
 	"github.com/stelfin/stelfin/chat"
+	"github.com/stelfin/stelfin/internal/address"
 	"github.com/stelfin/stelfin/internal/money"
 	"github.com/stelfin/stelfin/ledger/store"
 )
@@ -72,9 +71,11 @@ func (s *Service) pay(ctx context.Context, r *request) error {
 	if amount <= 0 {
 		return r.reply(ctx, "A payment has to be for more than nothing.")
 	}
-	if !strkey.IsValidEd25519PublicKey(destination) {
+	// A muxed M… deposit address is a destination too: the envelope carries
+	// it exactly, and the policy and preflight read the G… under it.
+	if !address.IsDestination(destination) {
 		return r.reply(ctx,
-			"That destination isn't a Stellar account. It needs to be a G… address.")
+			"That destination isn't a Stellar account. It needs to be a G… or M… address.")
 	}
 
 	view, err := s.sender.ProposePayment(ctx, r.scope, api.ProposePaymentParams{

@@ -7,6 +7,7 @@ import (
 	"github.com/stellar/go-stellar-sdk/clients/horizonclient"
 	"github.com/stellar/go-stellar-sdk/protocols/horizon/operations"
 
+	"github.com/stelfin/stelfin/internal/address"
 	"github.com/stelfin/stelfin/internal/money"
 )
 
@@ -91,8 +92,12 @@ func recordOf(op operations.Operation) (Record, error) {
 			return Record{}, fmt.Errorf("ingestion: operation %s has unparseable amount %q: %w",
 				o.ID, o.Amount, err)
 		}
+		// Horizon reports a muxed participant twice: the G… account in
+		// from/to and the full M… in from_muxed/to_muxed. The ledger books
+		// accounts, so the movement is against the G… — read through
+		// address.Account so an M… in either field still books there.
 		base.Movements = []Movement{{
-			From: o.From, To: o.To,
+			From: address.Account(o.From), To: address.Account(o.To),
 			AssetType: o.Asset.Type, AssetCode: o.Asset.Code, AssetIssuer: o.Asset.Issuer,
 			Amount: amount,
 		}}
@@ -170,12 +175,12 @@ func pathMovements(
 	// is exactly what happened: one asset left, another arrived.
 	return []Movement{
 		{
-			From: p.From, To: "",
+			From: address.Account(p.From), To: "",
 			AssetType: sourceType, AssetCode: sourceCode, AssetIssuer: sourceIssuer,
 			Amount: sent,
 		},
 		{
-			From: "", To: p.To,
+			From: "", To: address.Account(p.To),
 			AssetType: p.Asset.Type, AssetCode: p.Asset.Code, AssetIssuer: p.Asset.Issuer,
 			Amount: received,
 		},

@@ -9,6 +9,7 @@ import (
 	"github.com/stellar/go-stellar-sdk/txnbuild"
 	"github.com/stellar/go-stellar-sdk/xdr"
 
+	"github.com/stelfin/stelfin/internal/address"
 	"github.com/stelfin/stelfin/internal/money"
 )
 
@@ -220,12 +221,13 @@ func describeOp(index int, op txnbuild.Operation, txSource string) (*OpDescripti
 		if err != nil {
 			return nil, err
 		}
-		d.Summary = fmt.Sprintf("Send %s %s to %s", amount, assetCode(asset), o.Destination)
-		d.Fields = []Field{
+		d.Summary = fmt.Sprintf("Send %s %s to %s", amount, assetCode(asset),
+			destinationName(o.Destination))
+		d.Fields = append([]Field{
 			{Label: "amount", Kind: KindAmount, Value: amount},
 			{Label: "asset", Kind: KindAsset, Value: asset},
 			{Label: "destination", Kind: KindAddress, Value: o.Destination},
-		}
+		}, muxedAccountField(o.Destination)...)
 
 	case *txnbuild.CreateAccount:
 		d.Type = "create_account"
@@ -243,10 +245,11 @@ func describeOp(index int, op txnbuild.Operation, txSource string) (*OpDescripti
 	case *txnbuild.AccountMerge:
 		d.Type = "account_merge"
 		d.setSource(o.SourceAccount, txSource)
-		d.Summary = fmt.Sprintf("Merge this account into %s, closing it", o.Destination)
-		d.Fields = []Field{
+		d.Summary = fmt.Sprintf("Merge this account into %s, closing it",
+			destinationName(o.Destination))
+		d.Fields = append([]Field{
 			{Label: "destination", Kind: KindAddress, Value: o.Destination},
-		}
+		}, muxedAccountField(o.Destination)...)
 
 	case *txnbuild.ChangeTrust:
 		d.Type = "change_trust"
@@ -349,15 +352,18 @@ func describeOp(index int, op txnbuild.Operation, txSource string) (*OpDescripti
 			return nil, err
 		}
 		d.Summary = fmt.Sprintf("Send %s %s to %s, who receives at least %s %s",
-			send, assetCode(sendAsset), o.Destination, destMin, assetCode(destAsset))
-		d.Fields = []Field{
+			send, assetCode(sendAsset), destinationName(o.Destination),
+			destMin, assetCode(destAsset))
+		d.Fields = append([]Field{
 			{Label: "send amount", Kind: KindAmount, Value: send},
 			{Label: "send asset", Kind: KindAsset, Value: sendAsset},
 			{Label: "destination", Kind: KindAddress, Value: o.Destination},
-			{Label: "destination asset", Kind: KindAsset, Value: destAsset},
-			{Label: "minimum received", Kind: KindAmount, Value: destMin},
-			{Label: "path", Kind: KindRaw, Value: path},
-		}
+		}, muxedAccountField(o.Destination)...)
+		d.Fields = append(d.Fields,
+			Field{Label: "destination asset", Kind: KindAsset, Value: destAsset},
+			Field{Label: "minimum received", Kind: KindAmount, Value: destMin},
+			Field{Label: "path", Kind: KindRaw, Value: path},
+		)
 
 	case *txnbuild.PathPaymentStrictReceive:
 		d.Type = "path_payment_strict_receive"
@@ -383,15 +389,18 @@ func describeOp(index int, op txnbuild.Operation, txSource string) (*OpDescripti
 			return nil, err
 		}
 		d.Summary = fmt.Sprintf("Send %s at most %s %s so they receive %s %s",
-			o.Destination, sendMax, assetCode(sendAsset), destAmount, assetCode(destAsset))
-		d.Fields = []Field{
+			destinationName(o.Destination), sendMax, assetCode(sendAsset),
+			destAmount, assetCode(destAsset))
+		d.Fields = append([]Field{
 			{Label: "maximum sent", Kind: KindAmount, Value: sendMax},
 			{Label: "send asset", Kind: KindAsset, Value: sendAsset},
 			{Label: "destination", Kind: KindAddress, Value: o.Destination},
-			{Label: "destination asset", Kind: KindAsset, Value: destAsset},
-			{Label: "received", Kind: KindAmount, Value: destAmount},
-			{Label: "path", Kind: KindRaw, Value: path},
-		}
+		}, muxedAccountField(o.Destination)...)
+		d.Fields = append(d.Fields,
+			Field{Label: "destination asset", Kind: KindAsset, Value: destAsset},
+			Field{Label: "received", Kind: KindAmount, Value: destAmount},
+			Field{Label: "path", Kind: KindRaw, Value: path},
+		)
 
 	case *txnbuild.BumpSequence:
 		d.Type = "bump_sequence"
@@ -447,6 +456,28 @@ func describeOp(index int, op txnbuild.Operation, txSource string) (*OpDescripti
 	}
 
 	return d, nil
+}
+
+// destinationName names a destination for a summary line. A muxed M…
+// address is named in full and with the G… account it belongs to: the M…
+// is where the money is routed, the G… is whose account it lands in, and a
+// signer checking one against a payee list needs the second while the
+// envelope commits to the first.
+func destinationName(destination string) string {
+	if account, ok := address.MuxedAccount(destination); ok {
+		return fmt.Sprintf("%s (account %s)", destination, account)
+	}
+	return destination
+}
+
+// muxedAccountField is the destination account as a field of its own, so it
+// is part of the canonical description the browser re-derives and compares,
+// not only of a summary neither side checks. Empty for a plain G….
+func muxedAccountField(destination string) []Field {
+	if account, ok := address.MuxedAccount(destination); ok {
+		return []Field{{Label: "destination account", Kind: KindAddress, Value: account}}
+	}
+	return nil
 }
 
 // setSource records the operation's effective source.

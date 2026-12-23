@@ -38,6 +38,9 @@ const (
 	goldenDest   = "GCATS5YOVB6ROX2WUNKGNQ2MP3GMXDMKSG2O4N5CLX3A6W4PZGZZI55U"
 	goldenIssuer = "GDWUSKGGFDI4FRXK5EBTRECZSVQSSWJHHJOGH6JWG3AUMFFMQ435DIAG"
 	goldenSigner = "GDFJHLAXAUMHA4OWPOB4P7YO72AQR2HMIUYFOXLXE2DZGM633K7HZDQP"
+	// goldenDest with muxed id 42 folded in: the deposit-address shape an
+	// exchange hands out. Its account is goldenDest.
+	goldenDestMuxed = "MCATS5YOVB6ROX2WUNKGNQ2MP3GMXDMKSG2O4N5CLX3A6W4PZGZZIAAAAAAAAAAAFL5G4"
 )
 
 func goldenClient(t *testing.T) *Client {
@@ -158,6 +161,24 @@ func goldenCases(t *testing.T) map[string]*txnbuild.Transaction {
 		"path_payment_strict_send": buildGolden(t, nil, &txnbuild.PathPaymentStrictSend{
 			SendAsset: usdc(), SendAmount: "100",
 			Destination: goldenDest, DestAsset: txnbuild.NativeAsset{}, DestMin: "230.5",
+			Path: []txnbuild.Asset{txnbuild.NativeAsset{}},
+		}),
+
+		// A muxed destination is described as the full M… and the G…
+		// account under it, in the canonical fields both renderers compare.
+		"payment_muxed": buildGolden(t, nil, &txnbuild.Payment{
+			Destination: goldenDestMuxed, Amount: "5000", Asset: usdc(),
+		}),
+
+		"path_payment_strict_send_muxed": buildGolden(t, nil, &txnbuild.PathPaymentStrictSend{
+			SendAsset: usdc(), SendAmount: "100",
+			Destination: goldenDestMuxed, DestAsset: txnbuild.NativeAsset{}, DestMin: "230.5",
+			Path: []txnbuild.Asset{txnbuild.NativeAsset{}},
+		}),
+
+		"path_payment_strict_receive_muxed": buildGolden(t, nil, &txnbuild.PathPaymentStrictReceive{
+			SendAsset: usdc(), SendMax: "100",
+			Destination: goldenDestMuxed, DestAsset: txnbuild.NativeAsset{}, DestAmount: "230.5",
 			Path: []txnbuild.Asset{txnbuild.NativeAsset{}},
 		}),
 
@@ -326,6 +347,36 @@ func TestDescribeMatchesTheGoldenCorpus(t *testing.T) {
 					got.Canonical, want.Canonical)
 			}
 		})
+	}
+}
+
+// TestDescribeMuxedNamesBoth: a signer is shown the full M… the envelope
+// commits to and the G… account it belongs to, in the summary and as a
+// field. Showing only one would leave the other unchecked.
+func TestDescribeMuxedNamesBoth(t *testing.T) {
+	c := goldenClient(t)
+	tx := buildGolden(t, nil, &txnbuild.Payment{
+		Destination: goldenDestMuxed, Amount: "10", Asset: usdc(),
+	})
+	d, err := c.DescribeTx(tx)
+	if err != nil {
+		t.Fatalf("DescribeTx: %v", err)
+	}
+	op := d.Operations[0]
+	if !strings.Contains(op.Summary, goldenDestMuxed) ||
+		!strings.Contains(op.Summary, goldenDest) {
+		t.Errorf("summary %q does not name both addresses", op.Summary)
+	}
+	fields := map[string]string{}
+	for _, f := range op.Fields {
+		fields[f.Label] = f.Value
+	}
+	if fields["destination"] != goldenDestMuxed {
+		t.Errorf("destination field = %q, want the full M…", fields["destination"])
+	}
+	if fields["destination account"] != goldenDest {
+		t.Errorf("destination account field = %q, want %q",
+			fields["destination account"], goldenDest)
 	}
 }
 

@@ -9,9 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stellar/go-stellar-sdk/strkey"
-
 	"github.com/stelfin/stelfin/connector"
+	"github.com/stelfin/stelfin/internal/address"
 	"github.com/stelfin/stelfin/internal/money"
 	"github.com/stelfin/stelfin/ledger/store"
 	"github.com/stelfin/stelfin/settlement"
@@ -215,14 +214,17 @@ func (s *Service) resolveRow(
 // to decide where money goes.
 func (s *Service) resolveDestination(
 	ctx context.Context, scope Scope, text string,
-) (address, label string, err error) {
+) (resolved, label string, err error) {
 	trimmed := strings.TrimSpace(text)
 	switch {
 	case trimmed == "":
 		return "", "", errors.New("it has no destination")
-	case strkey.IsValidEd25519PublicKey(trimmed):
+	case address.IsDestination(trimmed):
+		// Kept exactly as written, M… included: the id in a muxed address
+		// is the routing, and the G… under it is read where a fact about
+		// the account is needed.
 		return trimmed, trimmed, nil
-	case strings.HasPrefix(trimmed, "G"):
+	case strings.HasPrefix(trimmed, "G") || strings.HasPrefix(trimmed, "M"):
 		// Looks like an address and is not one. Said precisely, because a
 		// mistyped address read as a label would search the address book for
 		// something nobody named and report "not found", which sends a person

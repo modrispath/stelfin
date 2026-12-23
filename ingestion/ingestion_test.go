@@ -14,6 +14,7 @@ import (
 	"github.com/stellar/go-stellar-sdk/keypair"
 	"github.com/stellar/go-stellar-sdk/protocols/horizon/base"
 	"github.com/stellar/go-stellar-sdk/protocols/horizon/operations"
+	"github.com/stellar/go-stellar-sdk/strkey"
 
 	"github.com/stelfin/stelfin/chat"
 	"github.com/stelfin/stelfin/internal/money"
@@ -579,5 +580,59 @@ func TestPaymentBetweenTenantsIsRecordedTwice(t *testing.T) {
 	must(t, err, "recipient external")
 	if want := money.MustParse("-40"); recipientExternal != want {
 		t.Errorf("recipient's external = %s, want %s", recipientExternal, want)
+	}
+}
+
+// TestRecordOfAMuxedPaymentBooksTheAccount: Horizon reports a muxed
+// destination as the G… account in to and the full M… in to_muxed. The
+// movement books against the G…, for a payment and a path payment alike —
+// and still does if the M… arrives in to itself.
+func TestRecordOfAMuxedPaymentBooksTheAccount(t *testing.T) {
+	from := keypair.MustRandom().Address()
+	account := keypair.MustRandom().Address()
+	muxed := &strkey.MuxedAccount{}
+	if err := muxed.SetAccountID(account); err != nil {
+		t.Fatalf("SetAccountID: %v", err)
+	}
+	muxed.SetID(77)
+	muxedAddress, err := muxed.Address()
+	if err != nil {
+		t.Fatalf("Address: %v", err)
+	}
+
+	p := payment("muxed-1", from, account, "10.0000000")
+	p.ToMuxed = muxedAddress
+	p.ToMuxedID = 77
+	record, err := recordOf(p)
+	if err != nil {
+		t.Fatalf("recordOf: %v", err)
+	}
+	if len(record.Movements) != 1 || record.Movements[0].To != account {
+		t.Errorf("movements = %+v, want one credit to %q", record.Movements, account)
+	}
+
+	p.To = muxedAddress
+	record, err = recordOf(p)
+	if err != nil {
+		t.Fatalf("recordOf with the M… in to: %v", err)
+	}
+	if len(record.Movements) != 1 || record.Movements[0].To != account {
+		t.Errorf("movements = %+v, want one credit to %q", record.Movements, account)
+	}
+
+	path := operations.PathPayment{
+		Payment:      p,
+		SourceAmount: "10.0000000",
+	}
+	path.SourceAssetType = "credit_alphanum4"
+	path.SourceAssetCode = "USDC"
+	path.SourceAssetIssuer = testIssuer
+	record, err = recordOf(path)
+	if err != nil {
+		t.Fatalf("recordOf path payment: %v", err)
+	}
+	if len(record.Movements) != 2 || record.Movements[1].To != account {
+		t.Errorf("movements = %+v, want the received leg credited to %q",
+			record.Movements, account)
 	}
 }

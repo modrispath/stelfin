@@ -8,11 +8,28 @@ import (
 	"time"
 
 	"github.com/stellar/go-stellar-sdk/keypair"
+	"github.com/stellar/go-stellar-sdk/strkey"
+	"github.com/stellar/go-stellar-sdk/txnbuild"
 
 	"github.com/stelfin/stelfin/chat"
 	"github.com/stelfin/stelfin/internal/money"
 	"github.com/stelfin/stelfin/ledger/store"
 )
+
+// muxedAddress folds id into account, the deposit-address shape.
+func muxedAddress(t *testing.T, account string, id uint64) string {
+	t.Helper()
+	muxed := &strkey.MuxedAccount{}
+	if err := muxed.SetAccountID(account); err != nil {
+		t.Fatalf("SetAccountID: %v", err)
+	}
+	muxed.SetID(id)
+	out, err := muxed.Address()
+	if err != nil {
+		t.Fatalf("Address: %v", err)
+	}
+	return out
+}
 
 func TestEvaluatePolicy(t *testing.T) {
 	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
@@ -20,6 +37,10 @@ func TestEvaluatePolicy(t *testing.T) {
 	fresh := store.PolicyPayee{Name: "fresh", Address: keypair.MustRandom().Address()}
 	lost := store.PolicyPayee{Name: "lost", Address: keypair.MustRandom().Address()}
 	stranger := keypair.MustRandom().Address()
+	acmeMuxed := muxedAddress(t, acme.Address, 42)
+	freshMuxed := muxedAddress(t, fresh.Address, 42)
+	strangerMuxed := muxedAddress(t, stranger, 42)
+	strangerMuxedAgain := muxedAddress(t, stranger, 43)
 	payable := map[string]time.Time{acme.Address: now.Add(-time.Hour), fresh.Address: now.Add(time.Hour)}
 	tiers := []store.PolicyTier{
 		{Above: money.MustParse("1000"), Signers: 2},
@@ -55,6 +76,12 @@ func TestEvaluatePolicy(t *testing.T) {
 		{"on the list, with no date", rules(store.OutsideAllow), "10", []string{lost.Address}, 0, chat.RoleNone, &PayeeOnHoldError{}, 0},
 		{"one bad payee in a batch is enough", rules(store.OutsideRefuse), "10", []string{acme.Address, stranger}, 0, chat.RoleNone, ErrPayeeNotListed, 0},
 		{"no policy asks nothing", store.ApprovalRules{}, "1000000", []string{stranger}, 0, chat.RoleNone, nil, 0},
+		// A muxed destination is its G… payee: listed, held, and unlisted
+		// exactly as the account under it is.
+		{"muxed, on the list", rules(store.OutsideRefuse), "10", []string{acmeMuxed}, 0, chat.RoleNone, nil, 0},
+		{"muxed, on the list, still on hold", rules(store.OutsideAllow), "10", []string{freshMuxed}, 0, chat.RoleNone, &PayeeOnHoldError{}, 0},
+		{"muxed, off the list, refused", rules(store.OutsideRefuse), "10", []string{strangerMuxed}, 0, chat.RoleNone, ErrPayeeNotListed, 0},
+		{"two muxed ids, one unlisted account", rules(store.OutsideExtra), "10", []string{strangerMuxed, strangerMuxedAgain}, 2, chat.RoleNone, nil, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := evaluatePolicy(tc.rules, money.MustParse(tc.amount), tc.to, payable, now)
@@ -116,6 +143,9 @@ func TestNormaliseRules(t *testing.T) {
 		"too many signers":        {Tiers: []store.PolicyTier{{Above: 1, Signers: 21}}},
 		"a negative amount":       {Tiers: []store.PolicyTier{{Above: -1, Signers: 2}}},
 		"not an address":          {Payees: []store.PolicyPayee{{Name: "acme", Address: "GABC"}}},
+		// Payee entries stay G…: an M… names one deposit id, and listing it
+		// would leave the account's other ids unlisted by accident.
+		"a muxed payee":           {Payees: []store.PolicyPayee{{Name: "acme", Address: muxedAddress(t, a, 1)}}},
 		"a contract address":      {Payees: []store.PolicyPayee{{Name: "acme", Address: "CAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQC526"}}},
 		"two names alike":         {Payees: []store.PolicyPayee{{Name: "acme", Address: a}, {Name: "ACME", Address: b}}},
 		"one address twice":       {Payees: []store.PolicyPayee{{Name: "acme", Address: a}, {Name: "bolt", Address: a}}},
@@ -364,5 +394,37 @@ func TestAnUnlistedPayeeCanCostOneMoreSigner(t *testing.T) {
 	f.signBoth(t, on)
 	if _, err := f.svc.ExecuteProposal(ctx, f.scope, on.Proposal.ID, f.identity); err != nil {
 		t.Fatalf("execute on the list: %v", err)
+	}
+}
+
+// TestDestinationsOfReadsMuxedDestinations: the policy reads destinations
+// out of the envelope, so a payment to a muxed address of the treasury
+// itself pays nobody, and one to anybody else is named in full for
+// evaluatePolicy to match against its G… entry.
+func TestDestinationsOfReadsMuxedDestinations(t *testing.T) {
+	treasury := keypair.MustRandom().Address()
+	payee := keypair.MustRandom().Address()
+	tx, err := txnbuild.NewTransaction(txnbuild.TransactionParams{
+		SourceAccount:        &txnbuild.SimpleAccount{AccountID: treasury, Sequence: 1},
+		IncrementSequenceNum: true,
+		BaseFee:              txnbuild.MinBaseFee,
+		Preconditions:        txnbuild.Preconditions{TimeBounds: txnbuild.NewTimeout(60)},
+		Operations: []txnbuild.Operation{
+			&txnbuild.Payment{
+				Destination: muxedAddress(t, treasury, 9),
+				Amount:      "1", Asset: txnbuild.NativeAsset{},
+			},
+			&txnbuild.Payment{
+				Destination: muxedAddress(t, payee, 9),
+				Amount:      "1", Asset: txnbuild.NativeAsset{},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	got := destinationsOf(tx, treasury)
+	if len(got) != 1 || got[0] != muxedAddress(t, payee, 9) {
+		t.Errorf("destinationsOf = %v, want only the payee's muxed address", got)
 	}
 }

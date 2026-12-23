@@ -360,3 +360,34 @@ func TestABadBatchNeverBecomesAProposal(t *testing.T) {
 		t.Fatalf("a proposal was opened anyway: %v, %v", open, err)
 	}
 }
+
+// TestABatchRowCanPayAMuxedAddress: a payroll row naming an exchange
+// deposit address resolves with the M… kept exactly, because the id in it
+// is the routing. A mistyped M… is said to be a bad address, not read as a
+// label nobody saved.
+func TestABatchRowCanPayAMuxedAddress(t *testing.T) {
+	f := newBatchFixture(t, "batch muxed")
+	account := keypair.MustRandom().Address()
+	muxed := muxedAddress(t, account, 1234)
+
+	batch, err := f.svc.ResolveBatch(context.Background(), f.scope, connector.Draft{
+		Rows: []connector.DraftRow{draftRow(2, "250", muxed, "")},
+	})
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if len(batch.Rows) != 1 || batch.Rows[0].Destination != muxed {
+		t.Errorf("rows = %+v, want the muxed destination kept exactly", batch.Rows)
+	}
+
+	broken := muxed[:len(muxed)-1] + "A"
+	if broken == muxed {
+		broken = muxed[:len(muxed)-1] + "B"
+	}
+	_, err = f.svc.ResolveBatch(context.Background(), f.scope, connector.Draft{
+		Rows: []connector.DraftRow{draftRow(2, "250", broken, "")},
+	})
+	if err == nil || !strings.Contains(err.Error(), "checksum") {
+		t.Errorf("a mistyped muxed address: %v, want a checksum refusal", err)
+	}
+}

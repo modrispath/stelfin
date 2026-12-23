@@ -7,6 +7,7 @@ import (
 	"github.com/stellar/go-stellar-sdk/strkey"
 	"github.com/stellar/go-stellar-sdk/txnbuild"
 
+	"github.com/stelfin/stelfin/internal/address"
 	"github.com/stelfin/stelfin/internal/money"
 )
 
@@ -56,7 +57,7 @@ func Payroll(from string, lines []PayrollLine) ([]txnbuild.Operation, error) {
 	ops := make([]txnbuild.Operation, 0, len(lines))
 	for i, line := range lines {
 		switch {
-		case !strkey.IsValidEd25519PublicKey(line.To):
+		case !address.IsDestination(line.To):
 			return nil, fmt.Errorf("settlement: line %d: %q is not a valid address", i+1, line.To)
 		case line.Amount.Sign() <= 0:
 			return nil, fmt.Errorf("settlement: line %d: amount %s is not positive", i+1, line.Amount)

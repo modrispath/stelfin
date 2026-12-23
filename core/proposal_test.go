@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/stellar/go-stellar-sdk/keypair"
+	"github.com/stellar/go-stellar-sdk/strkey"
 
 	"github.com/stelfin/stelfin/api"
 	"github.com/stelfin/stelfin/chat"
@@ -525,5 +526,35 @@ func TestAFailedCommandIsNotSilence(t *testing.T) {
 		if strings.Contains(body, leak) {
 			t.Errorf("reply leaks %q from the internal error:\n%s", leak, body)
 		}
+	}
+}
+
+// TestPayToAMuxedAddressOpensAProposal: /pay accepts an exchange's muxed
+// deposit address and opens a proposal for it, rather than refusing it for
+// not being a G…. What the signer is shown about it is pinned where the
+// description is built (settlement's golden corpus).
+func TestPayToAMuxedAddressOpensAProposal(t *testing.T) {
+	h := newHarness(t, true)
+	_, tr := proposerIn(t, h, "-420099")
+	account := keypair.MustRandom().Address()
+	muxed := &strkey.MuxedAccount{}
+	if err := muxed.SetAccountID(account); err != nil {
+		t.Fatalf("SetAccountID: %v", err)
+	}
+	muxed.SetID(42)
+	destination, err := muxed.Address()
+	if err != nil {
+		t.Fatalf("Address: %v", err)
+	}
+
+	if err := h.handle(t, payMessage("-420099", "10", destination)); err != nil {
+		t.Fatalf("pay: %v", err)
+	}
+	body := h.out.only(t).Text
+	if !strings.Contains(body, "/approve#") {
+		t.Fatalf("reply does not carry a signing link:\n%s", body)
+	}
+	if _, ok, err := h.store.OpenProposal(context.Background(), tr.Org, tr.ID); err != nil || !ok {
+		t.Fatalf("open proposal: %v (found %v)", err, ok)
 	}
 }

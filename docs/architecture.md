@@ -514,15 +514,20 @@ before it pays. stelfin keeps no policy for one, and does not put these rules
 into the contract, because a second set of rules beside the contract's own
 votes would be two authorities over one treasury.
 
+Payee entries are G… accounts. A payment to a muxed M… address — the
+deposit address an exchange or custodian hands out — is matched, and held,
+as the G… account under it, in `/pay` and in payroll rows alike; the
+envelope still carries the full M…, and the description a signer reads
+names both. Preflight likewise checks the account under the M… for
+existence and its trustline, and ingestion books the payment against that
+account, which is the one Horizon reports beside the muxed address.
+
 What it does not cover, stated so nobody finds it out:
 
 - A role is read from roles granted to a member directly, matched by the
   address that signed. A signer whose address is linked to no member, or who
   holds a role only through a binding (a Discord role, or being a Telegram
   group's admin), counts as a signer but not as having a role.
-- Payees are matched by exact address. A payment to a muxed `M…` address does
-  not match its account's `G…` entry, so it is treated as unlisted, which errs
-  towards refusing.
 - A contract call the treasury signs (`/invoke`) names no payee and no amount
   the policy can read, so neither the payee list nor the tiers apply to it. The
   contract has to be allowed first (`/contract allow`), which only an admin can do.

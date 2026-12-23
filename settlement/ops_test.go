@@ -194,6 +194,21 @@ func TestPayroll(t *testing.T) {
 	}
 }
 
+// TestPayrollPaysAMuxedLine: a payroll line to a muxed deposit address
+// builds a payment carrying the full M…, id included.
+func TestPayrollPaysAMuxedLine(t *testing.T) {
+	ops, err := Payroll(goldenSource, []PayrollLine{
+		{To: goldenDestMuxed, Asset: usdc(), Amount: money.MustParse("10")},
+	})
+	if err != nil {
+		t.Fatalf("Payroll: %v", err)
+	}
+	payment, ok := ops[0].(*txnbuild.Payment)
+	if !ok || payment.Destination != goldenDestMuxed {
+		t.Errorf("operation = %#v, want a payment to %q", ops[0], goldenDestMuxed)
+	}
+}
+
 func TestPayrollRejectsBadLines(t *testing.T) {
 	for name, lines := range map[string][]PayrollLine{
 		"empty":           {},

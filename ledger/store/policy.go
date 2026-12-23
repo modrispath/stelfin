@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/stelfin/stelfin/chat"
+	"github.com/stelfin/stelfin/internal/address"
 	"github.com/stelfin/stelfin/internal/money"
 	"github.com/stelfin/stelfin/ledger"
 )
@@ -66,10 +67,13 @@ type ApprovalRules struct {
 	Hold time.Duration
 }
 
-// Listed returns the payee with this address, if there is one.
-func (r ApprovalRules) Listed(address string) (PolicyPayee, bool) {
+// Listed returns the payee this destination pays, if there is one. Payee
+// entries are G… accounts; a muxed M… destination matches the entry for
+// the account under it, because that is who is being paid.
+func (r ApprovalRules) Listed(destination string) (PolicyPayee, bool) {
+	account := address.Account(destination)
 	for _, p := range r.Payees {
-		if p.Address == address {
+		if p.Address == account {
 			return p, true
 		}
 	}
